@@ -52,6 +52,11 @@ test("a recorded scan fills all four tabs", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "The Hobbit" })).toBeVisible();
   await page.getByRole("tab", { name: "Top Rated" }).click();
   await expect(page.getByRole("heading", { name: "Goodreads" })).toBeVisible();
+  await page.getByRole("button", { name: /The Hobbit/ }).click();
+  const detail = page.getByRole("dialog", { name: "The Hobbit" });
+  await expect(detail).toBeVisible();
+  await expect(detail.getByText("A homebody joins a company of dwarves.")).toBeVisible();
+  await detail.getByRole("button", { name: "Close" }).click();
   await page.getByRole("tab", { name: "Genres" }).click();
   await expect(page.getByRole("heading", { name: "Strongest genres on this shelf" })).toBeVisible();
   await page.getByRole("tab", { name: "Map" }).click();

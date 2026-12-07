@@ -4,8 +4,10 @@ import type { Book } from "../../shared/types.ts";
 import { GENRE_LABELS } from "../../shared/types.ts";
 import { nearest } from "./pipeline/graph";
 import { genreSections, topRated, withScores } from "./pipeline/score";
+import { RatedList } from "./RatedList";
 import { enrichOne, scanPhotos } from "./scan";
 import { currentSession, useShelf } from "./store";
+import { BookSummary, needsSummaryFetch } from "./summary";
 import { CameraScan } from "./CameraScan";
 import { bookTitle, CoverGrid } from "./CoverGrid";
 import { CoverFace } from "./CoverFace";
@@ -20,6 +22,9 @@ import { ProfileGate } from "./ProfileGate";
 import { SPLASH_MS, Splash } from "./Splash";
 import { StillCallouts } from "./StillCallouts";
 import { activeWalk, endWalk } from "./walk";
+
+// One fetch per book per launch. Retry on the card is the way to ask again after a failure.
+const summaryFetches = new Set<string>();
 
 // Edge-to-edge WebViews draw under the system bars, so dialogs keep clear of both.
 const DIALOG_INSETS = {
@@ -149,6 +154,21 @@ export function App() {
     if (stillPhoto) URL.revokeObjectURL(stillPhoto.url);
   }, [stillPhoto]);
 
+  // The scan sheet reads book.summary. A top-rated row opens the same card. If the rating
+  // landed before enrichment, and that lookup is no longer running, ask for the summary now.
+  useEffect(() => {
+    if (!detail) return;
+    const book = books.find((item) => item.key === detail.key) ?? detail;
+    if (!needsSummaryFetch(book, Boolean(shelf.progress))) return;
+    if (summaryFetches.has(book.key)) return;
+    summaryFetches.add(book.key);
+    void enrichOne(
+      book.key,
+      book.detections[0]?.title ?? book.canonicalTitle ?? book.key,
+      book.detections[0]?.author ?? null,
+    );
+  }, [books, detail, shelf.progress]);
+
   async function onFiles(list: FileList | File[]) {
     const files = [...list].filter((file) => file.type.startsWith("image/") || /\.(jpe?g|png|heic|webp)$/i.test(file.name));
     if (!files.length) return;
@@ -222,9 +242,9 @@ export function App() {
                 <input type="checkbox" checked={rawOrder} onChange={(event) => setRawOrder(event.target.checked)} />
                 Raw average instead of weighted rating
               </label>
-              <RatedGroup title="Goodreads" books={rated.goodreads} />
-              <RatedGroup title="Rated elsewhere" books={rated.elsewhere} />
-              <RatedGroup title="No rating found" books={rated.unrated} />
+              <RatedList title="Goodreads" books={rated.goodreads} onOpen={setDetail} />
+              <RatedList title="Rated elsewhere" books={rated.elsewhere} onOpen={setDetail} />
+              <RatedList title="No rating found" books={rated.unrated} onOpen={setDetail} />
             </section>
           )}
 
@@ -431,7 +451,7 @@ function BookCard({ book, onEdit, onRetry }: { book: Book; onEdit: () => void; o
         </div>
         {book.avgRating != null && <span className="text-sm">{book.avgRating.toFixed(2)}</span>}
       </div>
-      {book.summary && <p className="mt-2 text-sm leading-6">{book.summary}</p>}
+      <BookSummary book={book} />
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         {book.status === "unmatched" && <span>Couldn&apos;t verify</span>}
         {book.status === "error" && <button type="button" onClick={onRetry}>Retry</button>}
@@ -446,23 +466,6 @@ function BookCard({ book, onEdit, onRetry }: { book: Book; onEdit: () => void; o
         )}
       </div>
     </div>
-  );
-}
-
-function RatedGroup({ title, books }: { title: string; books: Book[] }) {
-  if (!books.length) return null;
-  return (
-    <section className="mb-4">
-      <h2 className="mono mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#6a584d]">{title}</h2>
-      <ol className="space-y-2">
-        {books.map((book, index) => (
-          <li key={book.key} className="row flex items-baseline justify-between gap-3 px-3 py-2">
-            <span><span className="mr-2 text-[#6a584d]">{index + 1}</span>{book.canonicalTitle ?? book.key}</span>
-            <span className="whitespace-nowrap text-sm text-[#6a584d]">{book.avgRating?.toFixed(2) ?? "—"} · {(book.ratingsCount ?? 0).toLocaleString()} ratings</span>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 
